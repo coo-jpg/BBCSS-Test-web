@@ -35,6 +35,7 @@ th{color:var(--mute);font-size:12px}
 #log{max-height:340px;overflow:auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 [hidden]{display:none!important}
+.pbtn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
 </style>
 </head>
 <body>
@@ -62,6 +63,7 @@ th{color:var(--mute);font-size:12px}
     <h2 style="font-size:22px">Enroll a person</h2>
     <div class="small mute">Type a name, face the camera, then click Capture. Turn your head slightly while it takes 5 shots.</div>
     <div class="row"><input type="text" id="name" placeholder="Name"><button id="capture" disabled>Capture</button></div>
+    <div class="row"><label class="pbtn">Add from photos<input type="file" id="photos" accept="image/*" multiple hidden></label><span class="small mute">Clear photos of one person, face visible</span></div>
     <div id="enrollMsg" class="small mute" style="margin-top:6px"></div>
     <div id="people" class="small" style="margin-top:8px"></div>
   </div>
@@ -130,42 +132,56 @@ async function detect(){
   const v=$('video');
   return faceapi.detectSingleFace(v,opts).withFaceLandmarks().withFaceDescriptor();
 }
-function draw(det,color){
+function draw(items){
   const c=$('overlay'),v=$('video');c.width=v.videoWidth;c.height=v.videoHeight;
   const ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);
-  if(!det)return;const b=det.detection.box;ctx.strokeStyle=color;ctx.lineWidth=4;ctx.strokeRect(b.x,b.y,b.width,b.height);
+  for(const it of items){
+    const b=it.det.detection.box;ctx.strokeStyle=it.color;ctx.lineWidth=4;ctx.strokeRect(b.x,b.y,b.width,b.height);
+    if(!it.label)continue;
+    // canvas is mirrored by CSS, so flip text back to read normally
+    ctx.save();ctx.scale(-1,1);
+    const fs=Math.max(16,Math.round(b.width/7));ctx.font=`600 ${fs}px Inter, sans-serif`;
+    const tw=ctx.measureText(it.label).width,cx=-(b.x+b.width/2),ty=b.y+b.height+6;
+    ctx.fillStyle=it.color;ctx.fillRect(cx-tw/2-8,ty,tw+16,fs+10);
+    ctx.fillStyle='#1a0f1f';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(it.label,cx,ty+5);
+    ctx.restore();
+  }
 }
 
+const streaks={};
 async function loop(){
   if(!running)return;
   if(!busy&&!enrolling){
     busy=true;
     try{
-      const det=await detect();
-      if(!det){draw(null);streak={pid:null,n:0};$('banner').hidden=true}
-      else if(!people.length){draw(det,'#ff8fa3');banner('mute','Face seen — enroll someone first')}
-      else{
+      const dets=await faceapi.detectAllFaces($('video'),opts).withFaceLandmarks().withFaceDescriptors();
+      const items=[],msgs=[],seen=new Set();
+      for(const det of dets){
+        if(!people.length){items.push({det,color:'#ff8fa3',label:'Not enrolled'});continue}
         let best=null,bd=9;for(const p of people)for(const d of p.descriptors){const x=dist(det.descriptor,d);if(x<bd){bd=x;best=p}}
         const pct=Math.round(Math.max(0,1-bd)*100);
-        if(bd>thresh()){draw(det,'#ff6b6b');streak={pid:null,n:0};banner('no',`Not recognised (${pct}%)`)}
-        else{
-          draw(det,'#7be0b0');
-          streak=streak.pid===best.id?{pid:best.id,n:streak.n+1}:{pid:best.id,n:1};
-          const since=Date.now()-(lastPunch[best.id]||0);
-          if(since<COOLDOWN){banner('mute',`${best.name} — already punched ${Math.round(since/1000)}s ago`)}
-          else if(streak.n>=NEED){
-            const today=new Date().toDateString();
-            const last=punches.find(x=>x.pid===best.id&&new Date(x.t).toDateString()===today);
-            const type=last&&last.type==='IN'?'OUT':'IN',t=Date.now();
-            punches.unshift({pid:best.id,name:best.name,type,t,match:pct});lastPunch[best.id]=t;save();renderLog();
-            banner(type==='IN'?'in':'out',`${best.name} · Punch ${type} · ${new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}`);
-          }else banner('mute',`Hold still… ${best.name}`);
-        }
+        if(bd>thresh()){items.push({det,color:'#ff6b6b',label:`Unknown ${pct}%`});continue}
+        items.push({det,color:'#7be0b0',label:`${best.name} ${pct}%`});seen.add(best.id);
+        streaks[best.id]=(streaks[best.id]||0)+1;
+        const since=Date.now()-(lastPunch[best.id]||0);
+        if(since<COOLDOWN)msgs.push(`${best.name} ✓`);
+        else if(streaks[best.id]>=NEED){
+          const today=new Date().toDateString();
+          const last=punches.find(x=>x.pid===best.id&&new Date(x.t).toDateString()===today);
+          const type=last&&last.type==='IN'?'OUT':'IN',t=Date.now();
+          punches.unshift({pid:best.id,name:best.name,type,t,match:pct});lastPunch[best.id]=t;save();renderLog();
+          msgs.push(`${best.name} · Punch ${type} · ${new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}`);
+        }else msgs.push(`Hold still… ${best.name}`);
       }
+      for(const id in streaks)if(!seen.has(id))streaks[id]=0;
+      draw(items);
+      if(!dets.length)$('banner').hidden=true;
+      else if(msgs.length)banner(msgs.some(m=>m.includes('Punch IN'))?'in':msgs.some(m=>m.includes('Punch OUT'))?'out':'mute',msgs.join('  |  '));
+      else banner('no',people.length?'Not recognised':'Face seen — enroll someone first');
     }catch(e){}
     busy=false;
   }
-  setTimeout(loop,350);
+  setTimeout(loop,400);
 }
 
 $('capture').onclick=async()=>{
@@ -173,7 +189,7 @@ $('capture').onclick=async()=>{
   enrolling=true;$('capture').disabled=true;const shots=[];let tries=0;
   while(shots.length<5&&tries<25){
     tries++;
-    try{const d=await detect();if(d){shots.push(Array.from(d.descriptor,x=>Math.round(x*1e4)/1e4));draw(d,'#ff8fa3')}}catch(e){}
+    try{const d=await detect();if(d){shots.push(Array.from(d.descriptor,x=>Math.round(x*1e4)/1e4));draw([{det:d,color:'#ff8fa3',label:'Capturing'}])}}catch(e){}
     $('enrollMsg').textContent=`Capturing… ${shots.length}/5`;
     await new Promise(r=>setTimeout(r,400));
   }
@@ -188,6 +204,28 @@ $('dl').onclick=()=>{
 };
 $('clear').onclick=()=>{const b=$('clear');if(!b.dataset.c){b.dataset.c=1;b.textContent='Sure?';setTimeout(()=>{delete b.dataset.c;b.textContent='Clear'},3000);return}punches=[];save();renderLog();b.textContent='Clear';delete b.dataset.c};
 
+$('photos').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';
+  const name=$('name').value.trim();if(!name){$('enrollMsg').textContent='Type the person\'s name first, then add photos.';return}
+  if(!files.length)return;
+  const shots=[];let bad=0;
+  for(const [i,f] of files.entries()){
+    $('enrollMsg').textContent=`Reading photo ${i+1}/${files.length}…`;
+    try{
+      const img=await new Promise((r,j)=>{const im=new Image();im.onload=()=>r(im);im.onerror=j;im.src=URL.createObjectURL(f)});
+      const sc=Math.min(1,1000/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*sc;c.height=img.height*sc;
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(img.src);
+      const all=await faceapi.detectAllFaces(c,new faceapi.TinyFaceDetectorOptions({inputSize:512,scoreThreshold:.4})).withFaceLandmarks().withFaceDescriptors();
+      if(all.length!==1){bad++;continue}
+      shots.push(Array.from(all[0].descriptor,x=>Math.round(x*1e4)/1e4));
+    }catch(err){bad++}
+  }
+  if(!shots.length){$('enrollMsg').textContent='No usable face found. Use photos with exactly one clear face.';return}
+  const ex=people.find(p=>p.name.toLowerCase()===name.toLowerCase());
+  if(ex)ex.descriptors.push(...shots);else people.push({id:'p'+Date.now(),name,descriptors:shots});
+  save();renderPeople();$('name').value='';
+  $('enrollMsg').textContent=`Saved ${name}: ${shots.length} photo(s) used`+(bad?`, ${bad} skipped (no face or more than one face)`:'')+'.';
+};
 renderPeople();renderLog();init();
 }
 </script>
