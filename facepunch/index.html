@@ -34,6 +34,7 @@ th{color:var(--mute);font-size:12px}
 .person button{min-height:34px;padding:0 10px;font-size:13px}
 #log{max-height:340px;overflow:auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -117,7 +118,10 @@ async function init(){
 $('start').onclick=async()=>{
   try{
     const s=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false});
-    $('video').srcObject=s;await $('video').play();
+    const v=$('video');v.setAttribute('playsinline','');v.muted=true;v.srcObject=s;
+    v.play().catch(()=>{});
+    await Promise.race([new Promise(r=>v.readyState>=2?r():v.addEventListener('loadeddata',r,{once:true})),new Promise(r=>setTimeout(r,3000))]);
+    s.getVideoTracks()[0].addEventListener('ended',()=>{running=false;$('startBox').hidden=false;$('status').textContent='Camera stopped — tap Start camera again'});
     $('startBox').hidden=true;$('capture').disabled=false;running=true;$('status').textContent='Camera on · scanning';loop();
   }catch(e){$('status').textContent='Camera blocked: '+e.message+'. Allow camera access in Chrome (icon in the address bar) and try again.'}
 };
