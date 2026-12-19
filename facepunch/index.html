@@ -299,6 +299,7 @@ function importFromHash(){
     $('enrollMsg').textContent='Added from link: '+names.join(', ');
   }catch(e){$('enrollMsg').textContent='This link is damaged. Ask for a new one.'}
 }
+addEventListener("hashchange",()=>{importFromHash();renderPeople()});
 importFromHash();renderPeople();renderFeed();init();
 }
 </script>
