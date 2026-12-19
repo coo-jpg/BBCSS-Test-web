@@ -226,6 +226,25 @@ $('photos').onchange=async e=>{
   save();renderPeople();$('name').value='';
   $('enrollMsg').textContent=`Saved ${name}: ${shots.length} photo(s) used`+(bad?`, ${bad} skipped (no face or more than one face)`:'')+'.';
 };
+// enrollment link: #e=<base64url of JSON [{n:name,d:[base64 int8 descriptors]}]>
+function importFromHash(){
+  const m=location.hash.match(/[#&]e=([^&]+)/);if(!m)return;
+  try{
+    const b64=m[1].replace(/-/g,'+').replace(/_/g,'/');
+    const list=JSON.parse(decodeURIComponent(escape(atob(b64))));
+    const names=[];
+    for(const it of list){
+      const descs=it.d.map(x=>{const bin=atob(x);return Array.from(bin,ch=>{let v=ch.charCodeAt(0);if(v>127)v-=256;return v/400})});
+      const ex=people.find(p=>p.name.toLowerCase()===it.n.toLowerCase());
+      if(ex)ex.descriptors=descs;else people.push({id:'p'+Date.now()+names.length,name:it.n,descriptors:descs});
+      names.push(it.n);
+    }
+    save();
+    history.replaceState(null,'',location.pathname+location.search);
+    $('enrollMsg').textContent='Enrolled from link: '+names.join(', ');
+  }catch(e){$('enrollMsg').textContent='This enrollment link is damaged. Ask for a new one.'}
+}
+importFromHash();
 renderPeople();renderLog();init();
 }
 </script>
