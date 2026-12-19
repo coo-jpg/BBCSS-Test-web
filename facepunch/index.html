@@ -119,7 +119,7 @@ try{people=JSON.parse(localStorage.getItem('fw_people')||localStorage.getItem('f
 const save=()=>{try{localStorage.setItem('fw_people',JSON.stringify(people));localStorage.setItem('fw_events',JSON.stringify(events.map(({img,...r})=>r).slice(0,500)))}catch(e){}};
 const thresh=()=>+$('thresh').value;
 $('thresh').oninput=()=>$('threshVal').textContent=thresh().toFixed(2);
-const opts=new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.5});
+const opts=new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.4});
 const dist=(a,b)=>{let s=0;for(let i=0;i<128;i++){const d=a[i]-b[i];s+=d*d}return Math.sqrt(s)};
 const tm=t=>new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const today=t=>new Date(t).toDateString()===new Date().toDateString();
@@ -236,7 +236,8 @@ async function loop(){
         setTimeout(()=>{$('alertBar').hidden=true;$('stage').classList.remove('flash')},6000);
       }
       draw(items);stats();
-    }catch(e){}
+      const v=$('video');$('status').textContent=`LIVE · ${dets.length} face${dets.length===1?'':'s'} · ${faceapi.tf.getBackend()} · ${v.videoWidth}×${v.videoHeight}`;
+    }catch(e){$('status').textContent='Scan error: '+(e&&e.message||e)}
     busy=false;
   }
   setTimeout(loop,400);
